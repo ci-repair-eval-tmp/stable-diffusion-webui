@@ -3,7 +3,6 @@ import time
 from modules import (
     shared,
     ui_tempdir,
-    startup_timer,
     initialize_util,
     progress,
     ui,
@@ -12,10 +11,19 @@ from modules import (
     initialize,
     script_callbacks
 )
-from api import create_api  # ajuste se create_api for de outro módulo
+from modules.shared_cmd_options import cmd_opts
+from modules.timer import startup_timer
 from packaging.version import parse
 from pathlib import Path
 import gradio
+
+
+def create_api(app):
+    from modules.api.api import Api
+    from modules.call_queue import queue_lock
+
+    api = Api(app, queue_lock)
+    return api
 
 def limpar_temp_dir():
     if shared.opts.clean_temp_dir_at_start:
