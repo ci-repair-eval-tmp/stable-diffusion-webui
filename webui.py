@@ -25,34 +25,34 @@ def limpar_temp_dir():
 def configurar_ui():
     shared.demo = ui.create_ui()
     startup_timer.record("create ui")
-    if not cmd_opts.no_gradio_queue:
+    if not shared.cmd_opts.no_gradio_queue:
         shared.demo.queue(64)
 
 def decidir_autolancamento():
     if os.getenv('SD_WEBUI_RESTARTING') == '1':
         return False
-    if shared.opts.auto_launch_browser == "Remote" or cmd_opts.autolaunch:
+    if shared.opts.auto_launch_browser == "Remote" or shared.cmd_opts.autolaunch:
         return True
     if shared.opts.auto_launch_browser == "Local":
-        return not cmd_opts.webui_is_non_local
+        return not shared.cmd_opts.webui_is_non_local
     return False
 
 def lancar_interface(auto_launch_browser):
     gradio_auth_creds = list(initialize_util.get_gradio_auth_creds()) or None
     return shared.demo.launch(
-        share=cmd_opts.share,
+        share=shared.cmd_opts.share,
         server_name=initialize_util.gradio_server_name(),
-        server_port=cmd_opts.port,
-        ssl_keyfile=cmd_opts.tls_keyfile,
-        ssl_certfile=cmd_opts.tls_certfile,
-        ssl_verify=cmd_opts.disable_tls_verify,
-        debug=cmd_opts.gradio_debug,
+        server_port=shared.cmd_opts.port,
+        ssl_keyfile=shared.cmd_opts.tls_keyfile,
+        ssl_certfile=shared.cmd_opts.tls_certfile,
+        ssl_verify=shared.cmd_opts.disable_tls_verify,
+        debug=shared.cmd_opts.gradio_debug,
         auth=gradio_auth_creds,
         inbrowser=auto_launch_browser,
         prevent_thread_lock=True,
-        allowed_paths=cmd_opts.gradio_allowed_path,
+        allowed_paths=shared.cmd_opts.gradio_allowed_path,
         app_kwargs={"docs_url": "/docs", "redoc_url": "/redoc"},
-        root_path=f"/{cmd_opts.subpath}" if cmd_opts.subpath else "",
+        root_path=f"/{shared.cmd_opts.subpath}" if shared.cmd_opts.subpath else "",
     )
 
 def proteger_app(app):
@@ -64,7 +64,7 @@ def proteger_app(app):
 def configurar_apis(app):
     progress.setup_progress_api(app)
     ui.setup_ui_api(app)
-    if cmd_opts.api:
+    if shared.cmd_opts.api:
         create_api(app)
     ui_extra_networks.add_pages_to_demo(app)
 
