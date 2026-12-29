@@ -1,32 +1,69 @@
 import os
 import time
+
+from modules import timer
+from modules import initialize_util
+from modules import initialize
+
+startup_timer = timer.startup_timer
+startup_timer.record("launcher")
+
+initialize.imports()
+
+initialize.check_versions()
+
+
 from modules import (
     shared,
     ui_tempdir,
-    startup_timer,
-    initialize_util,
     progress,
     ui,
     ui_extra_networks,
-    timer,
-    initialize,
-    script_callbacks
+    script_callbacks,
 )
-from api import create_api  # ajuste se create_api for de outro módulo
-from packaging.version import parse
-from pathlib import Path
-import gradio
+from modules.shared_cmd_options import cmd_opts
+
+
+def create_api(app):
+    from modules.api.api import Api
+    from modules.call_queue import queue_lock
+
+    api = Api(app, queue_lock)
+    return api
+
+
+def api_only():
+    from fastapi import FastAPI
+
+    initialize.initialize()
+
+    app = FastAPI()
+    initialize_util.setup_middleware(app)
+    api = create_api(app)
+
+    script_callbacks.before_ui_callback()
+    script_callbacks.app_started_callback(None, app)
+
+    print(f"Startup time: {startup_timer.summary()}.")
+    api.launch(
+        server_name=initialize_util.gradio_server_name(),
+        port=cmd_opts.port if cmd_opts.port else 7861,
+        root_path=f"/{cmd_opts.subpath}" if cmd_opts.subpath else ""
+    )
+
 
 def limpar_temp_dir():
     if shared.opts.clean_temp_dir_at_start:
         ui_tempdir.cleanup_tmpdr()
         startup_timer.record("cleanup temp dir")
 
+
 def configurar_ui():
     shared.demo = ui.create_ui()
     startup_timer.record("create ui")
     if not cmd_opts.no_gradio_queue:
         shared.demo.queue(64)
+
 
 def decidir_autolancamento():
     if os.getenv('SD_WEBUI_RESTARTING') == '1':
@@ -36,6 +73,7 @@ def decidir_autolancamento():
     if shared.opts.auto_launch_browser == "Local":
         return not cmd_opts.webui_is_non_local
     return False
+
 
 def lancar_interface(auto_launch_browser):
     gradio_auth_creds = list(initialize_util.get_gradio_auth_creds()) or None
@@ -55,11 +93,17 @@ def lancar_interface(auto_launch_browser):
         root_path=f"/{cmd_opts.subpath}" if cmd_opts.subpath else "",
     )
 
+
 def proteger_app(app):
+    # gradio uses a very open CORS policy via app.user_middleware, which makes it possible for
+    # an attacker to trick the user into opening a malicious HTML page, which makes a request to the
+    # running web ui and do whatever the attacker wants, including installing an extension and
+    # running its code. We disable this here. Suggested by RyotaK.
     app.user_middleware = [
         x for x in app.user_middleware if x.cls.__name__ != 'CORSMiddleware'
     ]
     initialize_util.setup_middleware(app)
+
 
 def configurar_apis(app):
     progress.setup_progress_api(app)
@@ -67,6 +111,7 @@ def configurar_apis(app):
     if cmd_opts.api:
         create_api(app)
     ui_extra_networks.add_pages_to_demo(app)
+
 
 def monitorar_comandos():
     while True:
@@ -77,9 +122,29 @@ def monitorar_comandos():
             else:
                 print(f"Unknown server command: {server_command}")
 
+
 def warning_if_invalid_install_dir():
+    """
+    Shows a warning if the webui is installed under a path that contains a leading dot in any of its parent directories.
+
+    Gradio '/file=' route will block access to files that have a leading dot in the path segments.
+    We use this route to serve files such as JavaScript and CSS to the webpage,
+    if those files are blocked, the webpage will not function properly.
+    See https://github.com/AUTOMATIC1111/stable-diffusion-webui/issues/13292
+
+    This is a security feature was added in Gradio 3.32.0 and is removed in later versions,
+    this function replicates Gradio file access blocking logic.
+
+    This check should be removed when it's no longer applicable.
+    """
+    from packaging.version import parse
+    from pathlib import Path
+    import gradio
+
     if parse('3.32.0') <= parse(gradio.__version__) < parse('4'):
+
         def abspath(path):
+            """modified from Gradio 3.41.2 gradio.utils.abspath()"""
             if path.is_absolute():
                 return path
             is_symlink = path.is_symlink() or any(parent.is_symlink() for parent in path.parents)
@@ -94,6 +159,7 @@ Please move the installation to a different directory.
 Current path: "{webui_root}"
 For more information see: https://github.com/AUTOMATIC1111/stable-diffusion-webui/issues/13292
 {"!"*25} Warning {"!"*25}''')
+
 
 def webui():
     initialize.initialize()
@@ -129,10 +195,13 @@ def webui():
 
         if server_command == "stop":
             print("Stopping server...")
+            # If we catch a keyboard interrupt, we want to stop the server and exit.
             shared.demo.close()
             break
 
+        # disable auto launch webui in browser for subsequent UI Reload
         os.environ.setdefault('SD_WEBUI_RESTARTING', '1')
+
         print('Restarting UI...')
         shared.demo.close()
         time.sleep(0.5)
@@ -142,3 +211,10 @@ def webui():
         script_callbacks.script_unloaded_callback()
         startup_timer.record("scripts unloaded callback")
         initialize.initialize_rest(reload_script_modules=True)
+
+
+if __name__ == "__main__":
+    if cmd_opts.nowebui:
+        api_only()
+    else:
+        webui()
