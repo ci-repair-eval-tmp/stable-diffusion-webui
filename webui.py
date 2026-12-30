@@ -13,6 +13,7 @@ from modules import (
     script_callbacks
 )
 from api import create_api  # ajuste se create_api for de outro módulo
+from modules.shared_cmd_options import cmd_opts
 from packaging.version import parse
 from pathlib import Path
 import gradio
