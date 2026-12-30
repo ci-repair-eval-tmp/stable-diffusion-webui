@@ -1,21 +1,49 @@
+from __future__ import annotations
+
 import os
 import time
-from modules import (
-    shared,
-    ui_tempdir,
-    startup_timer,
-    initialize_util,
-    progress,
-    ui,
-    ui_extra_networks,
-    timer,
-    initialize,
-    script_callbacks
-)
-from api import create_api  # ajuste se create_api for de outro módulo
+
+from modules import initialize, initialize_util, timer
+
+startup_timer = timer.startup_timer
+startup_timer.record("launcher")
+
+initialize.imports()
+initialize.check_versions()
+
+from modules import progress, script_callbacks, shared, ui, ui_extra_networks, ui_tempdir
+from modules.shared_cmd_options import cmd_opts
 from packaging.version import parse
 from pathlib import Path
 import gradio
+
+
+def create_api(app):
+    from modules.api.api import Api
+    from modules.call_queue import queue_lock
+
+    api = Api(app, queue_lock)
+    return api
+
+
+def api_only():
+    from fastapi import FastAPI
+
+    initialize.initialize()
+
+    app = FastAPI()
+    initialize_util.setup_middleware(app)
+    api = create_api(app)
+
+    script_callbacks.before_ui_callback()
+    script_callbacks.app_started_callback(None, app)
+
+    print(f"Startup time: {startup_timer.summary()}.")
+    api.launch(
+        server_name=initialize_util.gradio_server_name(),
+        port=cmd_opts.port if cmd_opts.port else 7861,
+        root_path=f"/{cmd_opts.subpath}" if cmd_opts.subpath else "",
+    )
 
 def limpar_temp_dir():
     if shared.opts.clean_temp_dir_at_start:
@@ -142,3 +170,10 @@ def webui():
         script_callbacks.script_unloaded_callback()
         startup_timer.record("scripts unloaded callback")
         initialize.initialize_rest(reload_script_modules=True)
+
+
+if __name__ == "__main__":
+    if cmd_opts.nowebui:
+        api_only()
+    else:
+        webui()
